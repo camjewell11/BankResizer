@@ -60,7 +60,7 @@ public interface BankResizerConfig extends Config
 			+ "<br><br>Capped to whatever fits in your client window, so asking for"
 			+ " more than there is room for gives you as many as fit."
 			+ "<br><br>Tabs with a saved bank tag layout keep their own 8 column"
-			+ " arrangement, so that the items stay where you put them."
+			+ " arrangement unless \"Widen bank tag layouts\" is enabled below."
 			+ "<br><br>Has no effect in fixed mode, which has no room to spare.",
 		position = 0
 	)
@@ -121,5 +121,31 @@ public interface BankResizerConfig extends Config
 	default boolean fitToWidth()
 	{
 		return false;
+	}
+
+	@ConfigItem(
+		keyName = "widenBankTagLayouts",
+		name = "Widen bank tag layouts",
+		description = "Reflow built-in Bank Tags layouts across the widened bank"
+			+ " instead of keeping them at 8 columns (excludes Inventory Setups layouts)."
+			+ "<br><br>Layouts are stored as a flat order, so they reflow when"
+			+ " the column count changes.",
+		position = 4
+	)
+	default boolean widenBankTagLayouts()
+	{
+		return false;
+	}
+
+	@ConfigItem(
+		keyName = "inventorySetupsAlignment",
+		name = "Inventory Setups layout",
+		description = "Where to draw 8-column Inventory Setups layouts when the"
+			+ " bank is widened.",
+		position = 5
+	)
+	default InventorySetupsAlignment inventorySetupsAlignment()
+	{
+		return InventorySetupsAlignment.LEFT;
 	}
 }
