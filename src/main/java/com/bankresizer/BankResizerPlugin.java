@@ -1722,7 +1722,13 @@ public class BankResizerPlugin extends Plugin
 			child.revalidate();
 		}
 
-		applyScroll(items, plan.getHeight() == 0 ? 0 : plan.getHeight() + BankLayout.SCROLL_PADDING);
+		// The size check runs before the game has put any items in, when the plan is
+		// about a row tall. Rebuilding the scrollbar to that clamps the scroll
+		// position to the top, and the game saves it as where the bank was left.
+		if (plan.hasItems())
+		{
+			applyScroll(items, plan.getHeight() + BankLayout.SCROLL_PADDING);
+		}
 	}
 
 	/**
@@ -1735,10 +1741,10 @@ public class BankResizerPlugin extends Plugin
 		items.setScrollHeight(scrollHeight);
 		items.revalidateScroll();
 
-		clientThread.invokeLater(() -> rebuildScrollbar(scrollHeight));
+		clientThread.invokeLater(this::rebuildScrollbar);
 	}
 
-	private void rebuildScrollbar(int scrollHeight)
+	private void rebuildScrollbar()
 	{
 		Widget items = client.getWidget(InterfaceID.Bankmain.ITEMS);
 		Widget scrollbar = client.getWidget(InterfaceID.Bankmain.SCROLLBAR);
@@ -1747,7 +1753,9 @@ public class BankResizerPlugin extends Plugin
 			return;
 		}
 
-		int maxScroll = Math.max(0, scrollHeight - items.getHeight());
+		// Read now rather than when this was queued: the bank may have been built
+		// again in between, and a stale height would clamp the position wrongly.
+		int maxScroll = Math.max(0, items.getScrollHeight() - items.getHeight());
 		int scrollY = Math.min(items.getScrollY(), maxScroll);
 
 		client.runScript(ScriptID.UPDATE_SCROLLBAR,
