@@ -1851,7 +1851,9 @@ public class BankResizerPlugin extends Plugin
 			}
 		}
 
-		if (moved)
+		// As in layoutItems: with no items placed yet, resizing the scroll region
+		// would lose the scroll position the bank was left at.
+		if (moved && last >= 0)
 		{
 			int rows = BankLayout.rowsFor(last + 1, layoutColumns);
 			applyScroll(items, BankLayout.scrollHeightFor(rows));
