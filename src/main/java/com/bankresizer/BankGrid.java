@@ -117,6 +117,20 @@ final class BankGrid
 		{
 			return height;
 		}
+
+		/** Whether any item was placed. False for a bank not yet filled in. */
+		boolean hasItems()
+		{
+			for (Cell cell : cells)
+			{
+				if (cell.getKind() == Kind.ITEM)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
 	}
 
 	/**

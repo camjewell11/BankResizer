@@ -40,7 +40,10 @@ import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.Subscribe;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.plugins.Plugin;
+import net.runelite.client.plugins.PluginDependency;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.PluginManager;
+import net.runelite.client.plugins.banktags.BankTagsPlugin;
 import net.runelite.client.plugins.banktags.BankTagsService;
 
 @Slf4j
@@ -50,6 +53,7 @@ import net.runelite.client.plugins.banktags.BankTagsService;
 	tags = {"bank", "interface", "ui", "resize", "columns", "width"},
 	internalName = "bank-resizer"
 )
+@PluginDependency(BankTagsPlugin.class)
 public class BankResizerPlugin extends Plugin
 {
 	/**
@@ -57,6 +61,8 @@ public class BankResizerPlugin extends Plugin
 	 * is this tall is an item; anything else is a tab separator.
 	 */
 	private static final int ITEM_CELL_HEIGHT = BankLayout.ITEM_HEIGHT;
+
+	static final String INVENTORY_SETUPS_TAG_PREFIX = "_invsetup_";
 
 	/** Pixels kept clear between the widened bank and the edge of the viewport. */
 	private static final int EDGE_MARGIN = 4;
@@ -140,11 +146,17 @@ public class BankResizerPlugin extends Plugin
 	private BankResizerConfig config;
 
 	/**
-	 * The bank tags plugin, when it is loaded, used only to ask whether a
-	 * layout currently owns the item positions.
+	 * The bank tags plugin, used to detect active tag layouts and reflow them
+	 * when "Widen bank tag layouts" is enabled.
 	 */
-	@com.google.inject.Inject(optional = true)
+	@Inject
 	private BankTagsService bankTagsService;
+
+	@Inject
+	private ConfigManager configManager;
+
+	@Inject
+	private PluginManager pluginManager;
 
 	/**
 	 * Untouched width of every widget this plugin has widened, keyed by
@@ -173,6 +185,9 @@ public class BankResizerPlugin extends Plugin
 	 * were spread out here, and the spacing left behind is still ours to undo.
 	 */
 	private boolean itemsLaidOut;
+
+	/** Whether this plugin laid out an active Bank Tags layout. */
+	private boolean tagItemsLaidOut;
 
 	/** Whether the item area has been shortened to a row count. */
 	private boolean rowsCapped;
@@ -283,6 +298,10 @@ public class BankResizerPlugin extends Plugin
 	/** Column count and canvas width of the last layout actually applied. */
 	private int appliedColumns = -1;
 
+	private boolean appliedWidenTagLayouts;
+
+	private InventorySetupsAlignment appliedInventorySetupsAlignment;
+
 	private int appliedCanvasWidth = -1;
 
 	/** Canvas height the current layout was worked out against. */
@@ -350,6 +369,7 @@ public class BankResizerPlugin extends Plugin
 		// bankmain_build calls bankmain_finishbuilding as its final statement, so
 		// by the time this fires the vanilla layout and scroll size are settled.
 		if (event.getScriptId() == ScriptID.BANKMAIN_BUILD
+			|| event.getScriptId() == ScriptID.BANKMAIN_FINISHBUILDING
 			|| event.getScriptId() == ScriptID.BANKMAIN_SIZE_CHECK)
 		{
 			applyLayout();
@@ -514,6 +534,10 @@ public class BankResizerPlugin extends Plugin
 
 		if (isUpToDate(items, columns, canvasWidth, targetWidth))
 		{
+			if (hasActiveTagLayout())
+			{
+				applyTagLayout(items, columns, targetWidth);
+			}
 			return;
 		}
 
@@ -529,12 +553,23 @@ public class BankResizerPlugin extends Plugin
 		shiftBottomRow(delta);
 		setWidth(items, targetWidth);
 
-		// A bank tag layout or a plugin that arranges the items itself keeps its
-		// own positions; only the frame widens around them.
-		if (!itemsOwnedByAnotherPlugin(items))
+		if (hasActiveTagLayout())
+		{
+			itemsLaidOut = false;
+			applyTagLayout(items, columns, targetWidth);
+		}
+		else if (hasHubTagLayout())
+		{
+			// Left entirely alone, scroll height included: that plugin works out
+			// drags and draws missing items from its own 8 column positions.
+			itemsLaidOut = false;
+			tagItemsLaidOut = false;
+		}
+		else if (!itemsOwnedByAnotherPlugin(items))
 		{
 			layoutItems(items, columns, targetWidth);
 			itemsLaidOut = true;
+			tagItemsLaidOut = false;
 		}
 
 		// Widening the window makes the game lay the settings menu out again, so
@@ -546,6 +581,8 @@ public class BankResizerPlugin extends Plugin
 		trackSettingsRows();
 
 		appliedColumns = columns;
+		appliedWidenTagLayouts = config.widenBankTagLayouts();
+		appliedInventorySetupsAlignment = config.inventorySetupsAlignment();
 		appliedPlayAreaHeight = room().getHeightLimit();
 		appliedCanvasWidth = canvasWidth;
 		appliedCanvasHeight = canvasHeight;
@@ -592,6 +629,8 @@ public class BankResizerPlugin extends Plugin
 
 		return modified
 			&& columns == appliedColumns
+			&& config.widenBankTagLayouts() == appliedWidenTagLayouts
+			&& config.inventorySetupsAlignment() == appliedInventorySetupsAlignment
 			&& canvasWidth == appliedCanvasWidth
 			&& items.getOriginalWidth() == targetWidth
 			&& root != null
@@ -638,17 +677,101 @@ public class BankResizerPlugin extends Plugin
 		// Whoever owns the items now, the spacing they are sitting at is this
 		// plugin's, and the frame around them has just been narrowed. Leaving it
 		// hangs the rightmost columns off the edge, where they are cut off.
-		if (itemsLaidOut)
+		if (itemsLaidOut && !hasHubTagLayout())
 		{
 			layoutItems(items, BankLayout.VANILLA_COLUMNS, BankLayout.VANILLA_CONTAINER_WIDTH);
 			itemsLaidOut = false;
+		}
+
+		if (tagItemsLaidOut)
+		{
+			layoutTagItems(items, BankLayout.VANILLA_COLUMNS, BankLayout.VANILLA_CONTAINER_WIDTH, false);
+			tagItemsLaidOut = false;
+		}
+	}
+
+	private boolean hasActiveTagLayout()
+	{
+		return bankTagsService != null && bankTagsService.getActiveLayout() != null;
+	}
+
+	/**
+	 * Whether the open tag is arranged by the Plugin Hub's Bank Tag Layouts. It
+	 * places items after this plugin has run and marks them in no way, so this
+	 * goes by its settings, using the same rules it does.
+	 */
+	private boolean hasHubTagLayout()
+	{
+		String tag = bankTagsService == null ? null : bankTagsService.getActiveTag();
+		if (!HubTagLayouts.canArrange(tag))
+		{
+			return false;
+		}
+
+		String key = HubTagLayouts.LAYOUT_KEY_PREFIX + tag;
+
+		// A layout saved in the built-in Bank Tags takes the tag over.
+		if (configManager.getConfiguration(BankTagsPlugin.CONFIG_GROUP, key) != null)
+		{
+			return false;
+		}
+
+		boolean onByDefault = Boolean.parseBoolean(
+			configManager.getConfiguration(HubTagLayouts.GROUP, HubTagLayouts.ON_BY_DEFAULT_KEY));
+		if (!HubTagLayouts.isEnabled(configManager.getConfiguration(HubTagLayouts.GROUP, key), onByDefault))
+		{
+			return false;
+		}
+
+		// Its settings outlive it being turned off or removed.
+		for (Plugin plugin : pluginManager.getPlugins())
+		{
+			if (HubTagLayouts.PLUGIN_NAME.equals(plugin.getName()))
+			{
+				return pluginManager.isPluginActive(plugin);
+			}
+		}
+
+		return false;
+	}
+
+	private boolean isInventorySetupTag()
+	{
+		String tag = bankTagsService == null ? null : bankTagsService.getActiveTag();
+		return tag != null && tag.startsWith(INVENTORY_SETUPS_TAG_PREFIX);
+	}
+
+	private void applyTagLayout(Widget items, int columns, int targetWidth)
+	{
+		if (isInventorySetupTag())
+		{
+			if (config.inventorySetupsAlignment() == InventorySetupsAlignment.RIGHT)
+			{
+				layoutTagItems(items, columns, targetWidth, true);
+				tagItemsLaidOut = true;
+			}
+			else if (tagItemsLaidOut)
+			{
+				layoutTagItems(items, BankLayout.VANILLA_COLUMNS, BankLayout.VANILLA_CONTAINER_WIDTH, false);
+				tagItemsLaidOut = false;
+			}
+		}
+		else if (config.widenBankTagLayouts())
+		{
+			layoutTagItems(items, columns, targetWidth, false);
+			tagItemsLaidOut = true;
+		}
+		else if (tagItemsLaidOut)
+		{
+			layoutTagItems(items, BankLayout.VANILLA_COLUMNS, BankLayout.VANILLA_CONTAINER_WIDTH, false);
+			tagItemsLaidOut = false;
 		}
 	}
 
 	/** Whether another plugin, not the game script, is placing the items. */
 	private boolean itemsOwnedByAnotherPlugin(Widget items)
 	{
-		if (bankTagsService != null && bankTagsService.getActiveLayout() != null)
+		if (hasActiveTagLayout())
 		{
 			return true;
 		}
@@ -1722,7 +1845,73 @@ public class BankResizerPlugin extends Plugin
 			child.revalidate();
 		}
 
-		applyScroll(items, plan.getHeight() == 0 ? 0 : plan.getHeight() + BankLayout.SCROLL_PADDING);
+		// The size check runs before the game has put any items in, when the plan is
+		// about a row tall. Rebuilding the scrollbar to that clamps the scroll
+		// position to the top, and the game saves it as where the bank was left.
+		if (plan.hasItems())
+		{
+			applyScroll(items, plan.getHeight() + BankLayout.SCROLL_PADDING);
+		}
+	}
+
+	/**
+	 * Repositions a built-in Bank Tags layout by widget index, since Bank Tags
+	 * keys drag-and-drop and layout saving on child index rather than coordinates.
+	 */
+	private void layoutTagItems(Widget items, int columns, int containerWidth, boolean rightAlign)
+	{
+		Widget[] children = items.getDynamicChildren();
+		if (children == null)
+		{
+			return;
+		}
+
+		int layoutColumns = rightAlign ? BankLayout.VANILLA_COLUMNS : columns;
+		int padding = BankLayout.paddingFor(containerWidth, columns);
+		int last = -1;
+		boolean moved = false;
+
+		for (int i = 0; i < children.length; i++)
+		{
+			Widget child = children[i];
+			if (child == null)
+			{
+				continue;
+			}
+			if (child.getOriginalHeight() < ITEM_CELL_HEIGHT)
+			{
+				break;
+			}
+			if (child.isSelfHidden())
+			{
+				continue;
+			}
+
+			if (child.getItemId() != BankGrid.NO_ITEM)
+			{
+				last = i;
+			}
+
+			int x = rightAlign
+				? BankLayout.rightAlignedItemX(i, columns, padding)
+				: BankLayout.itemX(i % columns, padding);
+			int y = BankLayout.itemY(i / layoutColumns);
+			if (child.getOriginalX() != x || child.getOriginalY() != y)
+			{
+				child.setOriginalX(x);
+				child.setOriginalY(y);
+				child.revalidate();
+				moved = true;
+			}
+		}
+
+		// As in layoutItems: with no items placed yet, resizing the scroll region
+		// would lose the scroll position the bank was left at.
+		if (moved && last >= 0)
+		{
+			int rows = BankLayout.rowsFor(last + 1, layoutColumns);
+			applyScroll(items, BankLayout.scrollHeightFor(rows));
+		}
 	}
 
 	/**
@@ -1735,10 +1924,10 @@ public class BankResizerPlugin extends Plugin
 		items.setScrollHeight(scrollHeight);
 		items.revalidateScroll();
 
-		clientThread.invokeLater(() -> rebuildScrollbar(scrollHeight));
+		clientThread.invokeLater(this::rebuildScrollbar);
 	}
 
-	private void rebuildScrollbar(int scrollHeight)
+	private void rebuildScrollbar()
 	{
 		Widget items = client.getWidget(InterfaceID.Bankmain.ITEMS);
 		Widget scrollbar = client.getWidget(InterfaceID.Bankmain.SCROLLBAR);
@@ -1747,7 +1936,9 @@ public class BankResizerPlugin extends Plugin
 			return;
 		}
 
-		int maxScroll = Math.max(0, scrollHeight - items.getHeight());
+		// Read now rather than when this was queued: the bank may have been built
+		// again in between, and a stale height would clamp the position wrongly.
+		int maxScroll = Math.max(0, items.getScrollHeight() - items.getHeight());
 		int scrollY = Math.min(items.getScrollY(), maxScroll);
 
 		client.runScript(ScriptID.UPDATE_SCROLLBAR,
@@ -1784,6 +1975,7 @@ public class BankResizerPlugin extends Plugin
 		resizedAncestors.clear();
 		vanillaSettingsRows = null;
 		itemsLaidOut = false;
+		tagItemsLaidOut = false;
 		rowsCapped = false;
 		naturalItems = null;
 		naturalBar = null;
@@ -1796,6 +1988,8 @@ public class BankResizerPlugin extends Plugin
 		modified = false;
 		latchedColumns = -1;
 		appliedColumns = -1;
+		appliedWidenTagLayouts = false;
+		appliedInventorySetupsAlignment = null;
 		appliedCanvasWidth = -1;
 		appliedCanvasHeight = -1;
 	}

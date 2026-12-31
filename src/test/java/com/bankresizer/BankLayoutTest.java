@@ -145,4 +145,15 @@ public class BankLayoutTest
 		assertEquals(BankLayout.VANILLA_PADDING, BankLayout.paddingFor(460, 1));
 		assertEquals(BankLayout.VANILLA_PADDING, BankLayout.paddingFor(460, 0));
 	}
+
+	@Test
+	public void rightAlignedItemXUsesRightmostEightColumns()
+	{
+		int width = BankLayout.containerWidthFor(28);
+		int padding = BankLayout.paddingFor(width, 28);
+		assertEquals(BankLayout.itemX(20, padding), BankLayout.rightAlignedItemX(0, 28, padding));
+		assertEquals(BankLayout.itemX(27, padding), BankLayout.rightAlignedItemX(7, 28, padding));
+		assertEquals(BankLayout.itemX(20, padding), BankLayout.rightAlignedItemX(8, 28, padding));
+		assertEquals(BankLayout.START_X, BankLayout.rightAlignedItemX(0, 8, BankLayout.VANILLA_PADDING));
+	}
 }

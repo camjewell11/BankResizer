@@ -1,6 +1,7 @@
 package com.bankresizer;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import java.util.List;
 import org.junit.Test;
@@ -274,6 +275,35 @@ public class BankGridTest
 		assertEquals(0, BankGrid.plan(null, null, null, null, 8).getHeight());
 		assertEquals(0, BankGrid.plan(new int[]{1}, new int[]{1, 2}, new int[]{995},
 			new int[]{32}, 8).getHeight());
+	}
+
+	@Test
+	public void aBankNotYetFilledInHasNoItems()
+	{
+		// What the container holds when the size check runs ahead of the build.
+		// The plan still has a height, so height alone cannot tell it apart.
+		BankGrid.Plan plan = BankGrid.plan(
+			new int[]{0, 0, 0, 0},
+			new int[]{0, 0, 0, 0},
+			new int[]{-1, -1, -1, -1},
+			new int[]{32, 32, 2, 15},
+			12);
+
+		assertTrue(plan.getHeight() > 0);
+		assertFalse(plan.hasItems());
+	}
+
+	@Test
+	public void aBankWithAnItemHasItems()
+	{
+		BankGrid.Plan plan = BankGrid.plan(
+			new int[]{51, 51},
+			new int[]{0, 40},
+			new int[]{995, -1},
+			new int[]{32, 2},
+			12);
+
+		assertTrue(plan.hasItems());
 	}
 
 	@Test

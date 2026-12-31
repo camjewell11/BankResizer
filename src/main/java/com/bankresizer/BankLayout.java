@@ -99,6 +99,13 @@ final class BankLayout
 		return START_X + column * (ITEM_WIDTH + padding);
 	}
 
+	/** X offset of an 8-column slot aligned to the rightmost 8 columns of a {@code columns}-wide bank. */
+	static int rightAlignedItemX(int index, int columns, int padding)
+	{
+		int offset = Math.max(0, columns - VANILLA_COLUMNS);
+		return itemX(offset + (index % VANILLA_COLUMNS), padding);
+	}
+
 	/** Y offset of the item in row {@code row}. */
 	static int itemY(int row)
 	{
