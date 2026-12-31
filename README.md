@@ -29,6 +29,8 @@ the next open. Close the bank and open it again to see it.
 | Fit to window width | off | Use as many columns as fit. Ignores the column count above. |
 | Limit rows on screen | off | Show only so many rows at a time, and scroll for the rest. |
 | Rows on screen | 6 | How many rows to show, when the setting above is on. |
+| Widen bank tag layouts | off | Reflow built-in Bank Tags layouts across the widened bank. |
+| Inventory Setups layout | Left | Keep 8-column Inventory Setups layouts on the left or right side of the widened bank. |
 
 Eight is the minimum. The bank is never made narrower than the game draws it.
 
@@ -56,11 +58,13 @@ Everything the plugin measured belongs to the old window size, so it steps out o
 the way rather than risk leaving the bank in a broken state. Reopen the bank and
 your column count returns, fitted to the new size.
 
-**Bank tag layouts and Inventory Setups** arrange bank items themselves. When one
-of those is showing, the bank frame still widens but the items keep the
-arrangement you gave them, at their usual 8 columns. Dragging items into the
-extra columns is not possible, because those layouts store positions on a fixed
-eight-per-row grid that the plugin cannot change.
+**Bank tag layouts and Inventory Setups** arrange bank items themselves. By
+default, when one of those is showing, the bank frame still widens while the
+items stay at 8 columns. Turning on **Widen bank tag layouts** reflows
+built-in Bank Tags layouts across the widened grid (layouts are stored as a
+flat list of slot indexes, so dragging and saving continue to work), while
+**Inventory Setups layout** lets you keep Inventory Setups' 8-column layouts on
+either the left or right side of the widened bank.
 
 **Everything else in the bank** — tabs, the "view all items" tab and its
 separators, the potion store, group storage, the buttons along the bottom —
