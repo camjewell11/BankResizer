@@ -66,6 +66,10 @@ flat list of slot indexes, so dragging and saving continue to work), while
 **Inventory Setups layout** lets you keep Inventory Setups' 8-column layouts on
 either the left or right side of the widened bank.
 
+Layouts made with the Plugin Hub's **Bank Tag Layouts** always stay at 8 columns,
+because that plugin works out dragging and missing items from its own positions.
+To widen one, right-click its tag tab and convert it to a built-in layout.
+
 **Everything else in the bank** — tabs, the "view all items" tab and its
 separators, the potion store, group storage, the buttons along the bottom —
 keeps working and stays where it belongs as the bank widens.

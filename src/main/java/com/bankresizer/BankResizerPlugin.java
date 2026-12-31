@@ -42,6 +42,7 @@ import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDependency;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.plugins.banktags.BankTagsPlugin;
 import net.runelite.client.plugins.banktags.BankTagsService;
 
@@ -61,7 +62,7 @@ public class BankResizerPlugin extends Plugin
 	 */
 	private static final int ITEM_CELL_HEIGHT = BankLayout.ITEM_HEIGHT;
 
-	private static final String INVENTORY_SETUPS_TAG_PREFIX = "_invsetup_";
+	static final String INVENTORY_SETUPS_TAG_PREFIX = "_invsetup_";
 
 	/** Pixels kept clear between the widened bank and the edge of the viewport. */
 	private static final int EDGE_MARGIN = 4;
@@ -150,6 +151,12 @@ public class BankResizerPlugin extends Plugin
 	 */
 	@Inject
 	private BankTagsService bankTagsService;
+
+	@Inject
+	private ConfigManager configManager;
+
+	@Inject
+	private PluginManager pluginManager;
 
 	/**
 	 * Untouched width of every widget this plugin has widened, keyed by
@@ -551,6 +558,13 @@ public class BankResizerPlugin extends Plugin
 			itemsLaidOut = false;
 			applyTagLayout(items, columns, targetWidth);
 		}
+		else if (hasHubTagLayout())
+		{
+			// Left entirely alone, scroll height included: that plugin works out
+			// drags and draws missing items from its own 8 column positions.
+			itemsLaidOut = false;
+			tagItemsLaidOut = false;
+		}
 		else if (!itemsOwnedByAnotherPlugin(items))
 		{
 			layoutItems(items, columns, targetWidth);
@@ -663,7 +677,7 @@ public class BankResizerPlugin extends Plugin
 		// Whoever owns the items now, the spacing they are sitting at is this
 		// plugin's, and the frame around them has just been narrowed. Leaving it
 		// hangs the rightmost columns off the edge, where they are cut off.
-		if (itemsLaidOut)
+		if (itemsLaidOut && !hasHubTagLayout())
 		{
 			layoutItems(items, BankLayout.VANILLA_COLUMNS, BankLayout.VANILLA_CONTAINER_WIDTH);
 			itemsLaidOut = false;
@@ -679,6 +693,46 @@ public class BankResizerPlugin extends Plugin
 	private boolean hasActiveTagLayout()
 	{
 		return bankTagsService != null && bankTagsService.getActiveLayout() != null;
+	}
+
+	/**
+	 * Whether the open tag is arranged by the Plugin Hub's Bank Tag Layouts. It
+	 * places items after this plugin has run and marks them in no way, so this
+	 * goes by its settings, using the same rules it does.
+	 */
+	private boolean hasHubTagLayout()
+	{
+		String tag = bankTagsService == null ? null : bankTagsService.getActiveTag();
+		if (!HubTagLayouts.canArrange(tag))
+		{
+			return false;
+		}
+
+		String key = HubTagLayouts.LAYOUT_KEY_PREFIX + tag;
+
+		// A layout saved in the built-in Bank Tags takes the tag over.
+		if (configManager.getConfiguration(BankTagsPlugin.CONFIG_GROUP, key) != null)
+		{
+			return false;
+		}
+
+		boolean onByDefault = Boolean.parseBoolean(
+			configManager.getConfiguration(HubTagLayouts.GROUP, HubTagLayouts.ON_BY_DEFAULT_KEY));
+		if (!HubTagLayouts.isEnabled(configManager.getConfiguration(HubTagLayouts.GROUP, key), onByDefault))
+		{
+			return false;
+		}
+
+		// Its settings outlive it being turned off or removed.
+		for (Plugin plugin : pluginManager.getPlugins())
+		{
+			if (HubTagLayouts.PLUGIN_NAME.equals(plugin.getName()))
+			{
+				return pluginManager.isPluginActive(plugin);
+			}
+		}
+
+		return false;
 	}
 
 	private boolean isInventorySetupTag()
